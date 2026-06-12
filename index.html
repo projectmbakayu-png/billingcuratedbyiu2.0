@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Billing Otomatis</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --primary:#2563eb; --primary-d:#1d4ed8;
+    --text:#1f2330; --muted:#6b7280; --border:#e5e7eb;
+    --green:#16a34a; --red:#dc2626; --amber:#d97706;
+  }
+  *{box-sizing:border-box;}
+  body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);margin:0;padding:0;}
+  header{background:var(--primary);color:#fff;padding:16px 20px;}
+  header h1{margin:0;font-size:18px;}
+  header p{margin:4px 0 0;font-size:13px;opacity:.9;}
+  .tabs{display:flex;gap:4px;padding:10px 12px 0;background:var(--card);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5;flex-wrap:wrap;}
+  .tab{padding:10px 16px;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600;font-size:14px;color:var(--muted);}
+  .tab.active{background:var(--bg);color:var(--primary);border:1px solid var(--border);border-bottom:2px solid var(--bg);margin-bottom:-1px;}
+  .container{max-width:760px;margin:0 auto;padding:16px;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px;}
+  h2{margin-top:0;font-size:16px;}
+  .btn{background:var(--primary);color:#fff;border:none;padding:10px 16px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;}
+  .btn:hover{background:var(--primary-d);}
+  .btn.secondary{background:#fff;color:var(--primary);border:1px solid var(--primary);}
+  .btn.small{padding:6px 10px;font-size:12px;}
+  .btn:disabled{opacity:.5;cursor:not-allowed;}
+  input,select{padding:9px 10px;border:1px solid var(--border);border-radius:8px;font-size:14px;width:100%;}
+  label{font-size:12px;color:var(--muted);display:block;margin-bottom:4px;font-weight:600;}
+  .row{display:flex;gap:10px;margin-bottom:10px;}
+  .row > div{flex:1;}
+  .cust{border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;}
+  .cust-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;}
+  .phone{font-weight:700;font-size:15px;}
+  .item-row{display:flex;justify-content:space-between;font-size:13px;padding:3px 0;color:var(--text);}
+  .item-row .nm{flex:1;}
+  .totals{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:13px;}
+  .totals .line{display:flex;justify-content:space-between;padding:2px 0;}
+  .totals .grand{font-weight:700;font-size:14px;}
+  .sisa{color:var(--red);font-weight:700;}
+  .wl-box{margin-top:8px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:8px 10px;font-size:13px;}
+  .wl-box .ti{font-weight:700;color:var(--amber);margin-bottom:4px;}
+  .muted{color:var(--muted);font-size:12px;}
+  .status-msg{font-size:13px;margin-top:10px;padding:8px 10px;border-radius:8px;background:#ecfdf5;color:var(--green);display:none;}
+  .status-msg.show{display:block;}
+  .status-msg.err{background:#fef2f2;color:var(--red);}
+  .badge{font-size:11px;background:#eff6ff;color:var(--primary);padding:2px 8px;border-radius:20px;font-weight:700;}
+  .empty{color:var(--muted);font-size:13px;text-align:center;padding:30px 0;}
+  .search{margin-bottom:12px;}
+  table.diff{width:100%;font-size:13px;border-collapse:collapse;margin-top:10px;}
+  table.diff th,table.diff td{border-bottom:1px solid var(--border);padding:6px 4px;text-align:left;}
+  table.diff th{color:var(--muted);font-weight:600;}
+  .tag{font-size:11px;padding:1px 6px;border-radius:6px;font-weight:700;}
+  .tag.new{background:#dcfce7;color:var(--green);}
+  .tag.upd{background:#dbeafe;color:var(--primary);}
+  .tag.paidoff{background:#f3e8ff;color:#7c3aed;}
+  pre{white-space:pre-wrap;font-family:inherit;background:#f9fafb;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:13px;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📋 Billing Otomatis</h1>
+  <p>Tagihan per nomor HP — sinkron dengan Supabase</p>
+</header>
+
+<div class="tabs">
+  <div class="tab active" data-tab="upload">📤 Upload Excel</div>
+  <div class="tab" data-tab="billing">🧾 Daftar Tagihan</div>
+  <div class="tab" data-tab="payment">💰 Input Pembayaran</div>
+  <div class="tab" data-tab="settings">⚙️ Setting</div>
+</div>
+
+<div class="container">
+
+  <!-- UPLOAD TAB -->
+  <div id="tab-upload" class="tab-content">
+    <div class="card">
+      <h2>Upload Excel / CSV Pesanan</h2>
+      <p class="muted">Kolom yang dibutuhkan: <b>order_id</b> (no hp), <b>nama_produk</b>, <b>qty</b>, <b>harga</b>, <b>fee_jastip</b>, <b>Total</b>, <b>status</b> (BELUM LUNAS / WL).</p>
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+      <div style="margin-top:12px;">
+        <button class="btn" id="previewBtn">Preview Perubahan</button>
+        <button class="btn secondary" id="applyBtn" disabled>Terapkan ke Database</button>
+      </div>
+      <div id="uploadStatus" class="status-msg"></div>
+      <div id="diffArea"></div>
+    </div>
+  </div>
+
+  <!-- BILLING TAB -->
+  <div id="tab-billing" class="tab-content" style="display:none;">
+    <div class="card">
+      <input class="search" type="text" id="searchPhone" placeholder="Cari no hp...">
+      <button class="btn secondary small" id="refreshBillingBtn">🔄 Refresh</button>
+      <span class="muted" id="billingSummary" style="margin-left:8px;"></span>
+    </div>
+    <div id="billingList"></div>
+  </div>
+
+  <!-- PAYMENT TAB -->
+  <div id="tab-payment" class="tab-content" style="display:none;">
+    <div class="card">
+      <h2>Input Pembayaran</h2>
+      <div class="row">
+        <div>
+          <label>No HP</label>
+          <select id="payPhone"></select>
+        </div>
+        <div>
+          <label>Jumlah Bayar (Rp)</label>
+          <input type="number" id="payAmount" placeholder="cth: 100000">
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Catatan (opsional)</label>
+          <input type="text" id="payNote" placeholder="cth: transfer BCA 12 Jun">
+        </div>
+      </div>
+      <button class="btn" id="payBtn">Simpan Pembayaran</button>
+      <div id="payStatus" class="status-msg"></div>
+    </div>
+    <div class="card">
+      <h2>Riwayat Pembayaran</h2>
+      <div id="paymentHistory"></div>
+    </div>
+  </div>
+
+  <!-- SETTINGS TAB -->
+  <div id="tab-settings" class="tab-content" style="display:none;">
+    <div class="card">
+      <h2>Koneksi Supabase</h2>
+      <p class="muted">Sudah dikonfigurasi otomatis. Jika perlu ganti project, edit di sini.</p>
+      <div class="row">
+        <div>
+          <label>Supabase URL</label>
+          <input type="text" id="cfgUrl">
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Anon Key</label>
+          <input type="text" id="cfgKey">
+        </div>
+      </div>
+      <button class="btn" id="saveCfgBtn">Simpan</button>
+      <div id="cfgStatus" class="status-msg"></div>
+    </div>
+    <div class="card">
+      <h2>Template Format Tagihan</h2>
+      <pre>Halo kak 👋
+Berikut rincian tagihan pesanan kakak:
+[item]
+Rp{total} x {qty}
+...
+Total: Rp{total}
+Sudah dibayar: Rp{paid}
+Sisa pembayaran: Rp{sisa}
+
+Pembayaran bisa melalui QRIS atau transfer ke:
+💳 BCA 1010785517 a.n Ayu Tarviana Dewi
+
+Terima kasih ☺️🙏🏻
+──────────────────────────
+Daftar WL kamu:
+* [item]
+_(akan dikonfirmasi ketersediaannya)_</pre>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ===================== CONFIG ===================== */
+const DEFAULT_URL = "https://tvavyjqnapzreelgmigi.supabase.co";
+const DEFAULT_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR2YXZ5anFuYXB6cmVlbGdtaWdpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyMzAyMjksImV4cCI6MjA5NjgwNjIyOX0.-FAnvJInmbEWDm2sTWlPcrXT0hc4QWDbqKhcoqDEtCo";
+
+function getCfg(){
+  return {
+    url: localStorage.getItem('sb_url') || DEFAULT_URL,
+    key: localStorage.getItem('sb_key') || DEFAULT_KEY
+  };
+}
+let cfg = getCfg();
+let supabase = window.supabase.createClient(cfg.url, cfg.key);
+
+/* ===================== HELPERS ===================== */
+function rupiah(n){
+  n = Math.round(Number(n)||0);
+  return "Rp" + n.toLocaleString('id-ID');
+}
+function normPhone(p){
+  return String(p||'').trim().replace(/\s+/g,' ');
+}
+function normItem(s){
+  return String(s||'').replace(/\r?\n/g,' ').trim().replace(/\s+/g,' ');
+}
+function normStatus(s){
+  s = String(s||'').trim().toUpperCase();
+  if(s.includes('WL')) return 'WL';
+  if(s.includes('LUNAS')) return s==='LUNAS' ? 'LUNAS' : 'BELUM LUNAS';
+  return s || 'BELUM LUNAS';
+}
+
+/* ===================== TABS ===================== */
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(x=>x.style.display='none');
+    t.classList.add('active');
+    document.getElementById('tab-'+t.dataset.tab).style.display='block';
+    if(t.dataset.tab==='billing') loadBilling();
+    if(t.dataset.tab==='payment') loadPaymentTab();
+  });
+});
+
+/* ===================== SETTINGS ===================== */
+document.getElementById('cfgUrl').value = cfg.url;
+document.getElementById('cfgKey').value = cfg.key;
+document.getElementById('saveCfgBtn').addEventListener('click', ()=>{
+  const url = document.getElementById('cfgUrl').value.trim();
+  const key = document.getElementById('cfgKey').value.trim();
+  localStorage.setItem('sb_url', url);
+  localStorage.setItem('sb_key', key);
+  supabase = window.supabase.createClient(url, key);
+  showMsg('cfgStatus','Tersimpan! Koneksi diperbarui.', false);
+});
+
+function showMsg(id, text, isErr){
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.classList.add('show');
+  el.classList.toggle('err', !!isErr);
+  setTimeout(()=>el.classList.remove('show'), 4000);
+}
+
+/* ===================== UPLOAD & PARSE ===================== */
+let parsedRows = [];
+
+document.getElementById('previewBtn').addEventListener('click', async ()=>{
+  const f = document.getElementById('fileInput').files[0];
+  if(!f){ showMsg('uploadStatus','Pilih file dulu.', true); return; }
+  const buf = await f.arrayBuffer();
+  const wb = XLSX.read(buf, {type:'array'});
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const json = XLSX.utils.sheet_to_json(ws, {defval:''});
+
+  parsedRows = json.map(r=>{
+    const phone = normPhone(r.order_id || r.no_hp || r.phone || '');
+    const item = normItem(r.nama_produk || r.item || '');
+    const qty = Number(r.qty)||1;
+    const harga = Number(r.harga)||0;
+    const fee = Number(r.fee_jastip || r.fee || 0);
+    let total = Number(r.Total || r.total);
+    if(!total) total = harga*qty + fee;
+    const status = normStatus(r.status);
+    return {phone, item, qty, harga, fee, total, status};
+  }).filter(r=>r.phone && r.item);
+
+  await computeDiff();
+});
+
+async function computeDiff(){
+  document.getElementById('diffArea').innerHTML = '<p class="muted">Menghitung perubahan...</p>';
+
+  const {data: existing, error} = await supabase.from('orders').select('*');
+  if(error){ document.getElementById('diffArea').innerHTML = `<p style="color:red">Error: ${error.message}</p>`; return; }
+
+  const existingMap = new Map();
+  existing.forEach(o=> existingMap.set(o.phone+'|||'+o.item, o));
+
+  const newKeys = new Set();
+  const toUpsert = [];
+  const diffRows = [];
+
+  for(const r of parsedRows){
+    const key = r.phone+'|||'+r.item;
+    newKeys.add(key);
+    const old = existingMap.get(key);
+    if(!old){
+      toUpsert.push(r);
+      diffRows.push({...r, _tag:'new'});
+    } else if(old.status !== r.status || old.qty!==r.qty || Number(old.total)!==Number(r.total)){
+      toUpsert.push(r);
+      diffRows.push({...r, _tag:'upd', _old:old});
+    }
+  }
+
+  const toPaidOff = [];
+  existing.forEach(o=>{
+    const key = o.phone+'|||'+o.item;
+    if(!newKeys.has(key) && o.status !== 'LUNAS'){
+      toPaidOff.push(o);
+      diffRows.push({...o, _tag:'paidoff'});
+    }
+  });
+
+  window._pendingUpsert = toUpsert;
+  window._pendingPaidoff = toPaidOff;
+
+  if(diffRows.length===0){
+    document.getElementById('diffArea').innerHTML = '<p class="muted">Tidak ada perubahan terdeteksi.</p>';
+    document.getElementById('applyBtn').disabled = true;
+    return;
+  }
+
+  let html = `<table class="diff"><tr><th>Status</th><th>No HP</th><th>Item</th><th>Total</th><th>Ket</th></tr>`;
+  diffRows.forEach(r=>{
+    let tag = r._tag==='new' ? '<span class="tag new">BARU</span>'
+            : r._tag==='upd' ? '<span class="tag upd">UPDATE</span>'
+            : '<span class="tag paidoff">LUNAS/HAPUS</span>';
+    let ket = '';
+    if(r._tag==='upd') ket = `${r._old.status} → ${r.status}`;
+    if(r._tag==='paidoff') ket = `${r.status} → LUNAS (tidak ada di excel)`;
+    html += `<tr><td>${tag}</td><td>${r.phone}</td><td>${r.item}</td><td>${rupiah(r.total)}</td><td>${ket}</td></tr>`;
+  });
+  html += `</table>`;
+  document.getElementById('diffArea').innerHTML = html;
+  document.getElementById('applyBtn').disabled = false;
+}
+
+document.getElementById('applyBtn').addEventListener('click', async ()=>{
+  document.getElementById('applyBtn').disabled = true;
+  try{
+    const toUpsert = window._pendingUpsert || [];
+    const toPaidOff = window._pendingPaidoff || [];
+
+    if(toUpsert.length){
+      const {error} = await supabase.from('orders').upsert(
+        toUpsert.map(r=>({phone:r.phone, item:r.item, qty:r.qty, harga:r.harga, fee:r.fee, total:r.total, status:r.status, updated_at: new Date().toISOString()})),
+        {onConflict:'phone,item'}
+      );
+      if(error) throw error;
+    }
+    if(toPaidOff.length){
+      for(const o of toPaidOff){
+        const {error} = await supabase.from('orders').update({status:'LUNAS', updated_at:new Date().toISOString()}).eq('id', o.id);
+        if(error) throw error;
+      }
+    }
+    showMsg('uploadStatus', `Berhasil! ${toUpsert.length} item diperbarui, ${toPaidOff.length} ditandai lunas.`, false);
+    document.getElementById('diffArea').innerHTML = '<p class="muted">Selesai diterapkan.</p>';
+    document.getElementById('applyBtn').disabled = true;
+  }catch(e){
+    showMsg('uploadStatus', 'Error: '+e.message, true);
+    document.getElementById('applyBtn').disabled = false;
+  }
+});
+
+/* ===================== BILLING TAB ===================== */
+async function loadBilling(){
+  document.getElementById('billingList').innerHTML = '<p class="empty">Memuat...</p>';
+  const {data: orders, error} = await supabase.from('orders').select('*').neq('status','LUNAS').order('phone');
+  if(error){ document.getElementById('billingList').innerHTML = `<p style="color:red">${error.message}</p>`; return; }
+  const {data: payments, error: e2} = await supabase.from('payments').select('*');
+  if(e2){ document.getElementById('billingList').innerHTML = `<p style="color:red">${e2.message}</p>`; return; }
+
+  const paidMap = {};
+  payments.forEach(p=>{ paidMap[p.phone] = (paidMap[p.phone]||0) + Number(p.amount); });
+
+  const byPhone = {};
+  orders.forEach(o=>{
+    byPhone[o.phone] = byPhone[o.phone] || {belum:[], wl:[]};
+    if(o.status==='WL') byPhone[o.phone].wl.push(o);
+    else byPhone[o.phone].belum.push(o);
+  });
+
+  const search = document.getElementById('searchPhone').value.trim();
+  const phones = Object.keys(byPhone).filter(p=>!search || p.includes(search));
+  document.getElementById('billingSummary').textContent = `${phones.length} pelanggan dengan tagihan aktif`;
+
+  if(phones.length===0){
+    document.getElementById('billingList').innerHTML = '<p class="empty">Tidak ada tagihan.</p>';
+    return;
+  }
+
+  let html = '';
+  phones.forEach(phone=>{
+    const d = byPhone[phone];
+    const total = d.belum.reduce((s,o)=>s+Number(o.total),0);
+    if(d.belum.length===0 && d.wl.length===0) return;
+    const paid = paidMap[phone] || 0;
+    const sisa = total - paid;
+
+    let itemsHtml = d.belum.map(o=>`<div class="item-row"><span class="nm">[${o.qty}x] ${o.item}</span><span>${rupiah(o.total)}</span></div>`).join('');
+    let wlHtml = '';
+    if(d.wl.length){
+      wlHtml = `<div class="wl-box"><div class="ti">📌 Daftar WL</div>` +
+        d.wl.map(o=>`* ${o.item}`).join('<br>') +
+        `<div class="muted" style="margin-top:4px;"><i>(akan dikonfirmasi ketersediaannya)</i></div></div>`;
+    }
+
+    const billText = buildBillingText(phone, d.belum, d.wl, paid);
+
+    html += `
+    <div class="cust">
+      <div class="cust-head">
+        <div class="phone">📱 ${phone}</div>
+        <div>
+          <span class="badge">${d.belum.length} item</span>
+          <button class="btn small" onclick='copyBilling(this)' data-text="${encodeURIComponent(billText)}">📋 Salin Tagihan</button>
+        </div>
+      </div>
+      ${itemsHtml || '<div class="muted">Tidak ada item belum lunas.</div>'}
+      <div class="totals">
+        <div class="line"><span>Total</span><span>${rupiah(total)}</span></div>
+        <div class="line"><span>Sudah dibayar</span><span>${rupiah(paid)}</span></div>
+        <div class="line grand sisa"><span>Sisa pembayaran</span><span>${rupiah(sisa)}</span></div>
+      </div>
+      ${wlHtml}
+    </div>`;
+  });
+
+  document.getElementById('billingList').innerHTML = html || '<p class="empty">Tidak ada tagihan.</p>';
+}
+
+function buildBillingText(phone, belum, wl, paid){
+  const total = belum.reduce((s,o)=>s+Number(o.total),0);
+  const sisa = total - paid;
+  let lines = [];
+  lines.push('Halo kak 👋');
+  lines.push('Berikut rincian tagihan pesanan kakak:');
+  belum.forEach(o=>{
+    lines.push(o.item);
+    lines.push(`${rupiah(o.total)} x ${o.qty}`);
+  });
+  lines.push(`Total: ${rupiah(total)}`);
+  lines.push(`Sudah dibayar: ${rupiah(paid)}`);
+  lines.push(`Sisa pembayaran: ${rupiah(sisa)}`);
+  lines.push('');
+  lines.push('Pembayaran bisa melalui QRIS atau transfer ke:');
+  lines.push('💳 BCA 1010785517 a.n Ayu Tarviana Dewi');
+  lines.push('');
+  lines.push('Terima kasih ☺️🙏🏻');
+  if(wl && wl.length){
+    lines.push('──────────────────────────');
+    lines.push('Daftar WL kamu:');
+    wl.forEach(o=> lines.push(`* ${o.item}`));
+    lines.push('_(akan dikonfirmasi ketersediaannya)_');
+  }
+  return lines.join('\n');
+}
+
+function copyBilling(btn){
+  const text = decodeURIComponent(btn.getAttribute('data-text'));
+  navigator.clipboard.writeText(text).then(()=>{
+    const old = btn.textContent;
+    btn.textContent = '✅ Tersalin!';
+    setTimeout(()=>btn.textContent = old, 1500);
+  });
+}
+
+document.getElementById('refreshBillingBtn').addEventListener('click', loadBilling);
+document.getElementById('searchPhone').addEventListener('input', loadBilling);
+
+/* ===================== PAYMENT TAB ===================== */
+async function loadPaymentTab(){
+  const {data: orders} = await supabase.from('orders').select('phone').neq('status','LUNAS');
+  const phones = [...new Set((orders||[]).map(o=>o.phone))].sort();
+  const sel = document.getElementById('payPhone');
+  sel.innerHTML = phones.map(p=>`<option value="${p}">${p}</option>`).join('');
+
+  const {data: payments} = await supabase.from('payments').select('*').order('created_at',{ascending:false}).limit(30);
+  let html = '<table class="diff"><tr><th>Tanggal</th><th>No HP</th><th>Jumlah</th><th>Catatan</th></tr>';
+  (payments||[]).forEach(p=>{
+    html += `<tr><td>${new Date(p.created_at).toLocaleString('id-ID')}</td><td>${p.phone}</td><td>${rupiah(p.amount)}</td><td>${p.note||''}</td></tr>`;
+  });
+  html += '</table>';
+  document.getElementById('paymentHistory').innerHTML = html;
+}
+
+document.getElementById('payBtn').addEventListener('click', async ()=>{
+  const phone = document.getElementById('payPhone').value;
+  const amount = Number(document.getElementById('payAmount').value);
+  const note = document.getElementById('payNote').value;
+  if(!phone || !amount){ showMsg('payStatus','Pilih no hp dan isi jumlah.', true); return; }
+  const {error} = await supabase.from('payments').insert({phone, amount, note});
+  if(error){ showMsg('payStatus','Error: '+error.message, true); return; }
+  showMsg('payStatus','Pembayaran tersimpan!', false);
+  document.getElementById('payAmount').value='';
+  document.getElementById('payNote').value='';
+  loadPaymentTab();
+});
+
+/* init */
+loadBilling();
+</script>
+</body>
+</html>
